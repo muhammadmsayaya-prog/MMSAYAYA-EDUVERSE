@@ -1916,7 +1916,11 @@ window.KATSINA_SCHOOLS = {"Bakori": {"primary": ["Abdulkadir Barau Primary Schoo
           <div class="card">
             <div class="card-header"><h2>📖 Islamic Knowledge Management</h2></div>
             <div class="card-body">
-              <p style="color:var(--text-muted);margin-bottom:14px;">Manage the public Islamic Knowledge headline, categories, topics and explanations. Changes are saved in Firestore and appear on the public page.</p>
+              <p style="color:var(--text-muted);margin-bottom:14px;">Read the same Islamic Knowledge library shown to signed-in users. Content management controls are available only when your account has the required permission.</p>
+              <section id="ikAdminReader" style="border:1px solid #dbe3ee;border-radius:12px;padding:14px;margin:0 0 20px;background:#f8fafc;">
+                <h3 style="margin:0 0 12px;">📚 Read Islamic Knowledge</h3>
+                <div id="ikAdminReadCategories"><p class="loading">Loading Islamic Knowledge content…</p></div>
+              </section>
               <div id="ikViewStats" style="margin-bottom:18px;">
                 <div class="stats-grid">
                   <div class="stat-card"><div class="label">Total Visits</div><div class="value" id="ikViewTotalVisits">—</div></div>
@@ -1925,6 +1929,7 @@ window.KATSINA_SCHOOLS = {"Bakori": {"primary": ["Abdulkadir Barau Primary Schoo
                 <div class="table-wrap" style="margin-top:12px;"><table><thead><tr><th>Email</th><th>Visit Date / Time</th></tr></thead><tbody id="ikViewVisitRows"><tr><td colspan="2">Loading visit history…</td></tr></tbody></table></div>
                 <button type="button" class="btn btn-outline" id="ikRefreshStats" style="margin-top:10px;">↻ Refresh Statistics</button>
               </div>
+              <div id="ikManageControls">
               <div class="form-row">
                 <div class="form-group"><label>Public Headline</label><input id="ikManageHeadline" maxlength="120" placeholder="📖 Islamic Knowledge"></div>
                 <div class="form-group"><label>Public Sub-headline</label><input id="ikManageSubtitle" maxlength="300" placeholder="Explore the six knowledge categories and their topics."></div>
@@ -1946,6 +1951,7 @@ window.KATSINA_SCHOOLS = {"Bakori": {"primary": ["Abdulkadir Barau Primary Schoo
               <h3>Manage Categories and Topics</h3>
               <div id="ikManageList"><p class="loading">Loading Islamic Knowledge content…</p></div>
               <p id="ikManageStatus" role="status" style="margin-top:12px;color:#64748b;"></p>
+              </div><!-- /ikManageControls -->
             </div>
           </div>
         </div>
@@ -13207,8 +13213,7 @@ window.ME_schoolOptionLabel = function(s) {
     const r=roleName(p); if(r==="super_admin"||r==="superadmin")return true;
     // A school-bound Admin may manage this platform module only when Super Admin explicitly assigns the permission.
     if(r!=="admin") return false;
-    const defaults=["manage_users","create_student","create_teacher","manage_permissions","suspend_users","reset_passwords","manage_content","manage_certificates","manage_payments","manage_schools","manage_announcements","manage_access","view_reports"];
-    const perms=Array.isArray(p?.permissions)?p.permissions:defaults;
+    const perms=Array.isArray(p?.permissions)?p.permissions:[];
     return perms.includes(key);
   }
   function notify(msg){
@@ -13295,11 +13300,24 @@ window.ME_schoolOptionLabel = function(s) {
     root.querySelectorAll("[data-ik-edit-topic]").forEach(b=>b.onclick=async()=>{const t=liveCategories.flatMap(c=>c.topics||[]).find(x=>x.id===b.dataset.ikEditTopic);if(!t)return;const title=prompt("Edit topic headline:",t.title||"");if(title===null)return;if(!title.trim())return notify("Topic headline cannot be empty.");const explanation=prompt("Edit explanation (leave blank if not ready):",t.explanation||"");if(explanation===null)return;try{await ensureSeeded();await updateDoc(doc(db,"islamicKnowledgeTopics",t.id),{title:title.trim(),explanation:explanation.trim(),updatedAt:serverTimestamp()});await refreshContent();setManageStatus("Topic updated.");}catch(e){setManageStatus(e.message||String(e),true);}});
     root.querySelectorAll("[data-ik-delete-topic]").forEach(b=>b.onclick=async()=>{if(!confirm("Remove this topic?"))return;try{await ensureSeeded();await deleteDoc(doc(db,"islamicKnowledgeTopics",b.dataset.ikDeleteTopic));await refreshContent();setManageStatus("Topic removed.");}catch(e){setManageStatus(e.message||String(e),true);}});
   }
-  async function refreshContent(){await readContent();renderPublic();renderManageList();fillCategorySelect();}
+  function renderAdminReader(){
+    const root=$("ikAdminReadCategories");if(!root)return;
+    if(!liveCategories.length){root.innerHTML='<p style="color:#64748b;">No Islamic Knowledge categories are available yet.</p>';return;}
+    let number=0;
+    root.innerHTML=liveCategories.map(cat=>{
+      const topics=(cat.topics||[]).map(topic=>{
+        number++;
+        return `<details style="background:#fff;border:1px solid #e5eaf1;border-radius:9px;padding:10px 12px;margin:7px 0;"><summary style="cursor:pointer;font-weight:600;">${number}. ${safe(topic.title)}</summary><div style="padding:12px 4px 4px;color:#475569;white-space:pre-wrap;line-height:1.65;">${topic.explanation?safe(topic.explanation):'<span style="color:#94a3b8;">Bayanin wannan topic zai kasance a nan.</span>'}</div></details>`;
+      }).join("");
+      return `<section style="background:#fff;border:1px solid #dce4ee;border-radius:11px;padding:13px;margin:10px 0;"><h4 style="margin:0 0 10px;color:#1e3a8a;">${safe(cat.name)}</h4>${topics||'<p style="color:#64748b;">No topics added yet.</p>'}</section>`;
+    }).join("");
+  }
+  async function refreshContent(){await readContent();renderPublic();renderAdminReader();renderManageList();fillCategorySelect();}
   function fillCategorySelect(){const el=$("ikTopicCategory");if(el)el.innerHTML=liveCategories.map(c=>`<option value="${safe(c.id)}">${safe(c.name)}</option>`).join("");}
   async function loadAdminView(){
     if(!auth.currentUser){notify("Please sign in first.");location.hash="login";return;}
-    if(!canManage){setManageStatus("Your Admin account does not have manage_content permission.",true);}
+    if(!canManage){setManageStatus("Your account does not have manage_content permission. You can still read the library below.",true);}
+    if($("ikManageControls"))$("ikManageControls").hidden=!canManage;
     if($("ikViewStats"))$("ikViewStats").hidden=!canStats;
     // First-time setup: populate the six default categories and all 72 topics
     // into Firestore when an authorized manager opens this panel.
@@ -13327,7 +13345,7 @@ window.ME_schoolOptionLabel = function(s) {
     if(!user){if($("ikAdminPanel"))$("ikAdminPanel").hidden=true;return;}
     try{const snap=await getDoc(doc(db,"users",user.uid));if(snap.exists()){profile=snap.data();window.__ikRole=profile.role||"";canManage=hasPermission(profile,"manage_content");canStats=hasPermission(profile,"view_reports");}}
     catch(e){console.warn("Could not load Islamic Knowledge profile:",e);}
-    try{await readContent();renderPublic();}catch(e){console.error("Could not load Islamic Knowledge content:",e);}
+    try{await readContent();renderPublic();renderAdminReader();}catch(e){console.error("Could not load Islamic Knowledge content:",e);}
     const h=(location.hash||"").slice(1);if(h==="islamic-knowledge"||h.startsWith("islamic-knowledge-"))showSection(h,false);
     if($("view-islamic-knowledge-admin")?.classList.contains("active"))loadAdminView();
   });
