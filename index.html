@@ -3653,7 +3653,15 @@ window.KATSINA_SCHOOLS = {"Bakori": {"primary": ["Abdulkadir Barau Primary Schoo
         sessionStorage.removeItem("mmsayaya_pending_islamic");
         document.documentElement.classList.remove("is-login", "is-admin", "is-school", "is-teacher-school", "is-student-dash");
         history.replaceState({ section: pendingIslamic }, "", location.pathname + "#" + pendingIslamic);
-        setTimeout(() => { if (window.openIslamicKnowledge) window.openIslamicKnowledge(pendingIslamic, false); }, 0);
+        setTimeout(() => {
+          if (window.openIslamicKnowledge) window.openIslamicKnowledge(pendingIslamic, false);
+          const pendingTopic = sessionStorage.getItem("mmsayaya_pending_ik_read") || "";
+          if (pendingTopic) setTimeout(() => {
+            const item = Array.from(document.querySelectorAll("[data-ik-topic-id]")).find(el => el.dataset.ikTopicId === pendingTopic);
+            if (item) { item.open = true; item.scrollIntoView({behavior:"smooth",block:"center"}); }
+            sessionStorage.removeItem("mmsayaya_pending_ik_read");
+          }, 250);
+        }, 0);
         return;
       }
 
@@ -3729,20 +3737,28 @@ window.KATSINA_SCHOOLS = {"Bakori": {"primary": ["Abdulkadir Barau Primary Schoo
     const googleProvider = new GoogleAuthProvider();
     googleProvider.setCustomParameters({ prompt: "select_account" });
 
-    // After Google authenticates: the account must already exist (created by an Admin).
-    // A brand-new Google user never receives any role or access automatically.
+    // Google accounts may self-start a Firebase Auth session for public Islamic Knowledge reading.
+    // Existing role-based accounts still follow the normal dashboard/profile checks.
     async function afterGoogle(result) {
       const user = result.user;
-      const isNew = (() => { try { return getAdditionalUserInfo(result).isNewUser === true; } catch (e) { return false; } })();
       let hasProfile = false;
       try { const s0 = await getDoc(doc(db, "users", user.uid)); hasProfile = s0.exists(); } catch (e) { hasProfile = false; }
-      if (!hasProfile && user.emailVerified) {          // invited person signing in with Google: claim the invitation
-        try { const B = window.MMSAYAYA_BACKEND; if (B && await B.invitations.claim()) hasProfile = true; }
-        catch (e) { console.warn("Invitation claim:", e && e.message); }
-      }
       if (!hasProfile) {
-        try { if (isNew) await user.delete(); else await signOut(auth); } catch (e) { try { await signOut(auth); } catch (_) {} }
-        return setAlert("error", "No MMSAYAYA EDUVERSE account is linked to this Google account. Ask your administrator to create your account using this email address.");
+        // No platform role is created or granted. The Google-authenticated visitor receives
+        // reading access to Islamic Knowledge only; admin tools remain unavailable.
+        const pendingTopic = sessionStorage.getItem("mmsayaya_pending_ik_read") || "";
+        sessionStorage.removeItem("mmsayaya_pending_islamic");
+        document.documentElement.classList.remove("is-login", "is-admin", "is-school", "is-teacher-school", "is-student-dash");
+        if (typeof window.openIslamicKnowledge === "function") window.openIslamicKnowledge("islamic-knowledge", false);
+        try { await readContent(); renderPublic(); }
+        catch (e) { console.warn("Islamic Knowledge content load:", e); }
+        if (pendingTopic) setTimeout(() => {
+          const item = Array.from(document.querySelectorAll("[data-ik-topic-id]")).find(el => el.dataset.ikTopicId === pendingTopic);
+          if (item) { item.open = true; item.scrollIntoView({behavior:"smooth",block:"center"}); }
+          sessionStorage.removeItem("mmsayaya_pending_ik_read");
+        }, 250);
+        setAlert("success", "Google sign-in successful. You can now read Islamic Knowledge.");
+        return;
       }
       await routeUser(user);
     }
@@ -13244,11 +13260,23 @@ window.ME_schoolOptionLabel = function(s) {
     const heading=section?.querySelector(".section-header h2");const sub=section?.querySelector(".section-header p");
     if(heading)heading.textContent=liveSettings.headline;if(sub)sub.textContent=liveSettings.subtitle;
     let topicNumber=0;
-    categoryRoot.innerHTML=liveCategories.map((cat,ci)=>{
-      const topicHtml=(cat.topics||[]).map((topic)=>{topicNumber++;return `<details style="border:1px solid #e5eaf1;border-radius:9px;padding:10px 12px;"><summary style="cursor:pointer;font-weight:600;">${topicNumber}. ${safe(topic.title)}</summary><div style="padding:12px 4px 4px;color:#475569;min-height:28px;white-space:pre-wrap;">${topic.explanation?safe(topic.explanation):"Bayanin wannan topic zai kasance a nan."}</div></details>`;}).join("");
+    const displayCategories = liveCategories.length ? liveCategories : categories.map((c,ci)=>({id:c.id,name:c.name,order:ci,topics:c.topics.map((title,i)=>({id:c.id+"-"+(i+1),title,explanation:""}))}));
+    categoryRoot.innerHTML=displayCategories.map((cat,ci)=>{
+      const topicHtml=(cat.topics||[]).map((topic)=>{topicNumber++;return `<details data-ik-topic-id="${safe(topic.id)}" style="border:1px solid #e5eaf1;border-radius:9px;padding:10px 12px;"><summary style="cursor:pointer;font-weight:600;">${topicNumber}. ${safe(topic.title)}</summary><div style="padding:12px 4px 4px;color:#475569;min-height:28px;white-space:pre-wrap;">${topic.explanation?safe(topic.explanation):"Bayanin wannan topic zai kasance a nan."}</div></details>`;}).join("");
       return `<article id="ik-category-${safe(cat.id)}" style="background:#fff;border:1px solid #dce4ee;border-radius:13px;padding:16px;scroll-margin-top:90px;"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;"><h3 style="margin:0;">${safe(cat.name)}</h3><button type="button" class="btn btn-outline ik-copy-category" data-category="${safe(cat.id)}" style="padding:8px 12px;">🔗 Copy Link</button></div><div style="display:grid;gap:8px;margin-top:12px;">${topicHtml||'<p style="color:#64748b;">No topics added yet.</p>'}</div></article>`;
     }).join("");
     categoryRoot.querySelectorAll(".ik-copy-category").forEach(btn=>btn.addEventListener("click",()=>copyLink("islamic-knowledge-"+btn.dataset.category)));
+    categoryRoot.querySelectorAll("details[data-ik-topic-id] summary").forEach(summary=>summary.addEventListener("click",e=>{
+      const details=summary.closest("details");
+      if(!details || details.open) return;
+      if(!auth.currentUser){
+        e.preventDefault();
+        sessionStorage.setItem("mmsayaya_pending_ik_read",details.dataset.ikTopicId||"");
+        sessionStorage.setItem("mmsayaya_pending_islamic","islamic-knowledge");
+        location.hash="login";
+        notify("Please sign in with Google to read this topic.");
+      }
+    }));
   }
   async function loadAdminStats(){
     const panels=[$("ikAdminPanel")];
@@ -13276,12 +13304,12 @@ window.ME_schoolOptionLabel = function(s) {
     try{await addDoc(collection(db,"islamicKnowledgeVisits"),{uid:user.uid,email:user.email||"",visitedAt:serverTimestamp()});}catch(e){console.warn("Visit logging failed:",e);}
   }
   function showSection(hash,push=true){
-    if(!auth.currentUser){sessionStorage.setItem("mmsayaya_pending_islamic",hash);location.hash="login";notify("Please sign in to access Islamic Knowledge.");return false;}
     if(typeof window.__mmsNavigateSection==="function")window.__mmsNavigateSection("islamic-knowledge",false);
     document.querySelectorAll("body > section").forEach(el=>{if(el!==section)el.hidden=true;});if(section)section.hidden=false;
     if(push)history.pushState({section:hash},"",location.pathname+"#"+hash);
     const target=categoryTarget(hash);const go=target?$("ik-category-"+target):section;if(go)go.scrollIntoView({behavior:"smooth",block:"start"});
-    logVisit(auth.currentUser,hash).then(loadAdminStats);return true;
+    if(auth.currentUser)logVisit(auth.currentUser,hash).then(loadAdminStats);
+    return true;
   }
   async function ensureSeeded(){
     const snap=await getDocs(collection(db,"islamicKnowledgeCategories"));if(!snap.empty)return;
@@ -13342,7 +13370,7 @@ window.ME_schoolOptionLabel = function(s) {
   bindPublicLinks();
   onAuthStateChanged(auth,async user=>{
     profile=null;canManage=false;canStats=false;window.__ikRole="";
-    if(!user){if($("ikAdminPanel"))$("ikAdminPanel").hidden=true;return;}
+    if(!user){if($("ikAdminPanel"))$("ikAdminPanel").hidden=true;liveCategories=[];renderPublic();return;}
     try{const snap=await getDoc(doc(db,"users",user.uid));if(snap.exists()){profile=snap.data();window.__ikRole=profile.role||"";canManage=hasPermission(profile,"manage_content");canStats=hasPermission(profile,"view_reports");}}
     catch(e){console.warn("Could not load Islamic Knowledge profile:",e);}
     try{await readContent();renderPublic();renderAdminReader();}catch(e){console.error("Could not load Islamic Knowledge content:",e);}
@@ -13351,7 +13379,10 @@ window.ME_schoolOptionLabel = function(s) {
   });
   const initialHash=(location.hash||"").slice(1);
   if(initialHash==="islamic-knowledge"||initialHash.startsWith("islamic-knowledge-")){
-    if(auth.currentUser)showSection(initialHash,false);else sessionStorage.setItem("mmsayaya_pending_islamic",initialHash);
+    showSection(initialHash,false);
+    if(!auth.currentUser)renderPublic();
+  } else if(!auth.currentUser) {
+    renderPublic();
   }
 </script>
 
