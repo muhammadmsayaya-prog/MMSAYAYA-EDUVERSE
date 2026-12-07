@@ -13301,6 +13301,9 @@ window.ME_schoolOptionLabel = function(s) {
     if(!auth.currentUser){notify("Please sign in first.");location.hash="login";return;}
     if(!canManage){setManageStatus("Your Admin account does not have manage_content permission.",true);}
     if($("ikViewStats"))$("ikViewStats").hidden=!canStats;
+    // First-time setup: populate the six default categories and all 72 topics
+    // into Firestore when an authorized manager opens this panel.
+    if(canManage) await ensureSeeded();
     await refreshContent();
     if($("ikManageHeadline"))$("ikManageHeadline").value=liveSettings.headline;
     if($("ikManageSubtitle"))$("ikManageSubtitle").value=liveSettings.subtitle;
