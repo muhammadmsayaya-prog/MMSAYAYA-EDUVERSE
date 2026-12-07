@@ -836,7 +836,7 @@ window.SITE_IMAGE_SLOTS = {
     <a href="#digital-library" data-nav="1">Digital Library</a>
     <a href="#schools-directory" data-nav="1">Schools Directory</a>
     <a href="#edu-news" data-nav="1">Educational News</a>
-    <a href="#cert-verify" data-nav="1">Certificates Verification</a>
+    <a href="#islamic-knowledge" data-nav="1">📖 Islamic Knowledge</a>
     <a href="#school-register" data-nav="1">School Registration</a>
     <a href="#contact" data-nav="1">Contact Us</a>
     <a href="#login" data-nav="1">Universal Login</a>
@@ -1196,14 +1196,25 @@ window.KATSINA_SCHOOLS = {"Bakori": {"primary": ["Abdulkadir Barau Primary Schoo
     </div>
   </section>
 
-  <section class="section" id="cert-verify" style="background:#fff;">
+
+  <section class="section" id="islamic-knowledge" style="background:#f7f9fc;">
     <div class="container">
-      <div class="section-header"><h2>Certificate Verification</h2><p>Enter a certificate ID to verify authenticity.</p></div>
-      <div class="contact-form" style="max-width:480px;margin:0 auto;">
-        <div class="form-group"><label>Certificate ID</label><input type="text" id="certVerifyId" placeholder="e.g. ME-XXXX" /></div>
-        <button class="btn btn-primary" id="certVerifyBtn" style="width:100%;">Verify</button>
-        <div id="certVerifyResult" style="margin-top:14px;"></div>
+      <div class="section-header">
+        <h2>📖 Islamic Knowledge</h2>
+        <p>Explore the six knowledge categories and their topics.</p>
+        <button type="button" class="btn btn-primary" id="ikCopyAll" style="margin-top:10px;">🔗 Copy Link</button>
       </div>
+      <div id="ikAdminPanel" hidden style="background:#fff;border:1px solid #dbe3ee;border-radius:14px;padding:18px;margin:0 0 22px;">
+        <h3 style="margin:0 0 12px;">🔐 Admin Statistics</h3>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;">
+          <div style="padding:16px;border-radius:10px;background:#eef4ff;"><small>Total Visits</small><div id="ikTotalVisits" style="font-size:1.8rem;font-weight:800;">—</div></div>
+          <div style="padding:16px;border-radius:10px;background:#eaf8f0;"><small>Unique Users</small><div id="ikUniqueUsers" style="font-size:1.8rem;font-weight:800;">—</div></div>
+        </div>
+        <h4 style="margin:18px 0 8px;">Recent Visits</h4>
+        <div style="overflow:auto;"><table style="width:100%;border-collapse:collapse;min-width:420px;"><thead><tr><th style="text-align:left;padding:9px;border-bottom:1px solid #ddd;">Email</th><th style="text-align:left;padding:9px;border-bottom:1px solid #ddd;">Date / Time</th></tr></thead><tbody id="ikVisitRows"><tr><td colspan="2" style="padding:12px;">Loading…</td></tr></tbody></table></div>
+        <p id="ikAdminStatsMessage" role="status" style="margin:8px 0 0;color:#64748b;"></p>
+      </div>
+      <div id="ikCategories" style="display:grid;gap:16px;"></div>
     </div>
   </section>
 
@@ -3588,6 +3599,16 @@ window.KATSINA_SCHOOLS = {"Bakori": {"primary": ["Abdulkadir Barau Primary Schoo
       if (!DASHBOARDS[role]) {
         await signOut(auth);
         const err = new Error("No role is assigned to this account. Contact the administrator."); err.custom = true; throw err;
+      }
+
+      // Resume an Islamic Knowledge deep link after the user completes sign-in.
+      const pendingIslamic = sessionStorage.getItem("mmsayaya_pending_islamic");
+      if (pendingIslamic) {
+        sessionStorage.removeItem("mmsayaya_pending_islamic");
+        document.documentElement.classList.remove("is-login", "is-admin", "is-school", "is-teacher-school", "is-student-dash");
+        history.replaceState({ section: pendingIslamic }, "", location.pathname + "#" + pendingIslamic);
+        setTimeout(() => { if (window.openIslamicKnowledge) window.openIslamicKnowledge(pendingIslamic, false); }, 0);
+        return;
       }
 
       const url = DASHBOARDS[role];
@@ -7180,24 +7201,6 @@ setTimeout(wireSaAcademicButtons, 800);
     }
     loadEduNews();
 
-    // Certificate verify
-    $("certVerifyBtn")?.addEventListener("click", async () => {
-      const id = $("certVerifyId")?.value.trim();
-      const out = $("certVerifyResult");
-      if (!id || !out) return;
-      out.textContent = "Checking…";
-      try {
-        const snap = await getDocs(query(collection(db, "certificates"), where("certificateId", "==", id), where("status", "==", "published"), limit(1)));
-        if (snap.empty) {
-          out.innerHTML = `<span class="badge badge-danger">Not found</span> No published certificate matches this ID.`;
-          return;
-        }
-        const c = snap.docs[0].data();
-        out.innerHTML = `<span class="badge badge-success">Valid</span> ${ (c.studentName||"").replace(/</g,"&lt;") } — ${ (c.title||c.courseTitle||"").replace(/</g,"&lt;") }`;
-      } catch {
-        out.textContent = "Verification temporarily unavailable.";
-      }
-    });
 
     // ---- Admin: portfolio save ----
     async function loadPortfolioAdmin() {
@@ -13021,6 +13024,135 @@ window.ME_schoolOptionLabel = function(s) {
     }
   };
 })();
+</script>
+
+
+<script type="module">
+  import { getApps, initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
+  import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
+  import { getFirestore, collection, addDoc, getDocs, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+
+  const cfg = {
+    apiKey: "AIzaSyBlEw1Pb5HzIePo5SlolYm9ofvCUSBS0wM",
+    authDomain: "mmsayaya-academy.firebaseapp.com",
+    projectId: "mmsayaya-academy",
+    storageBucket: "mmsayaya-academy.firebasestorage.app",
+    messagingSenderId: "261003419792",
+    appId: "1:261003419792:web:9710d497a942a92c10b815",
+    measurementId: "G-0N2Q1V11LG"
+  };
+  const app = getApps().length ? getApps()[0] : initializeApp(cfg);
+  const auth = getAuth(app);
+  const db = getFirestore(app);
+  const categories = [
+    {id:"a",name:"A. IBADA",topics:[
+      "Tauhidi - Allah Shi kaɗai","Rukunan Musulunci 5","Rukunan Imani 6","Sallah - Alwala, lokuta, abin da ke ɓata ta","Tsarki - Wankan Janaba, Istinja'i, Hayla da Nifas","Azumi - Ramadana, Kaffara, da Nafila","Zakka - Yadda ake fitarwa, da wanda zai bayar","Hajji da Umrah","Sallar Jumu'a, Sallar Idi, da Sallar Nafila (Duha, Tahajjud, Witri)","Sallar Matafiyi (Qasru da Jam'i) da Sallar Marar lafiya","Tayammamu da Mashi a kan huffi","Sujjadar Sahwu","Sadaka da Waqafi","Zikiri da Istigfari"]},
+    {id:"b",name:"B. ILIMI DA AQIDA",topics:[
+      "Bambancin Sunnah da Bid'ah","Shirka - Ƙarama da Babba","Niyyah","Karatun Qur'ani - Fatiha da ƙananan surori","Hadisi - Hadisan da ake aiki da su","Sanin Annabi Muhammadu ﷺ da Seerah dinsa","Kalmar Shahada da sharuddanta","Imani da Qaddara","Barzahu, Tashin Alqiyama, Aljanna da Wuta","Sahabbai da Malaman Sunnah","Muhimmancin neman Ilimi (farilla ido da farilla kifaya)","Girmama Qur'ani da Ladubban karatunsa"]},
+    {id:"c",name:"C. RAYUWA DA MU'AMALA",topics:[
+      "Halal da Haram","Ciniki - Riba, Bashi, Amana, da Yaudara","Aure - Hakkokin Miji da Mata, Saki, da Sadaki","Gado","Hakkin Iyaye, Yara, Makwabta, da Baƙi","Janaza","Wasiyya","Ladubban Cin abinci, Sha, Bacci, da Shiga bayan gida","Ladubban Gaisuwa, Sallama, da Ziyara","Hakkin Musulmi a kan Musulmi","Sulhu da Magance rigima","Rantsuwa da Kaffararta","Alkawari da Cika shi","Ladubban Tafiya da Masauki","Kula da Marayu, Marasa galihu, da Marasa lafiya","Dokokin Gwamnati da Zaman lafiya"]},
+    {id:"d",name:"D. DABI'U DA HALAYE",topics:[
+      "Gaskiya, Hakuri, Tawadu'u, da Tausayi","Kiyaye Harshe - Karya, Gulma, da Zagi","Kiyaye Ido da Zuciya - Zina da kallon Haram","Mutunta Manyan, Tausasa Ƙanana","Tsaftace Zuciya - Hassada, Girman Kai, da Riya","Tsoron Allah (Taqwa) da Kyakkyawan zato ga Allah","Tuba da Komawa ga Allah","Kunya, Karamci, da Kyauta","Guje wa Almubazzaranci da Rowa","Guje wa Sata, Cin hanci, da Zalunci","Guje wa Miyagun ƙwayoyi, Giya, da Caca","Hakuri da Jarrabawa da Musiba","Kare Amana"]},
+    {id:"e",name:"E. ABIN DA YA SHAFI ZAMANIN YAU",topics:[
+      "Hukuncin Wayar Hannu da Social Media","Hukuncin Hotuna da Waka","Neman Halal - Aiki da sana'a","Addu'o'i na Yau da Kullum","Ladubban amfani da Intanet, WhatsApp, da TikTok","Kiyaye Sirri da Mutuncin mutane a yanar gizo","Hukuncin Inshora, Bashin banki, da Kasuwancin yanar gizo","Hukuncin Crypto da Wasannin kuɗi (betting)","Hukuncin Aiki a wuraren da ake haramun","Kula da Lafiya da Tsafta","Mu'amala da Waɗanda ba Musulmi ba","Tarbiyyar Yara da Iyali a wannan zamani","Hukuncin Zuwa wajen Bokaye da Duba"]},
+    {id:"f",name:"F. ABIN DA MATA SUKE BUƘATA",topics:[
+      "Hijabi da Kiyaye Aurat","Istihadha da bambancinsa da Hayla","Idda (ta saki da ta mutuwar miji)","Haƙƙin mace a Gado, Sadaki, da Ilimi"]}
+  ];
+  const $ = id => document.getElementById(id);
+  const safe = value => String(value).replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+  const categoryTarget = id => id && id.startsWith("islamic-knowledge-") ? id.slice("islamic-knowledge-".length) : "";
+  const section = $("islamic-knowledge");
+  const categoryRoot = $("ikCategories");
+
+  function renderTopics(){
+    if (!categoryRoot || categoryRoot.dataset.rendered) return;
+    categoryRoot.dataset.rendered = "1";
+    categoryRoot.innerHTML = categories.map(cat => `
+      <article id="ik-category-${cat.id}" style="background:#fff;border:1px solid #dce4ee;border-radius:13px;padding:16px;scroll-margin-top:90px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+          <h3 style="margin:0;">${safe(cat.name)}</h3>
+          <button type="button" class="btn btn-outline ik-copy-category" data-category="${cat.id}" style="padding:8px 12px;">🔗 Copy Link</button>
+        </div>
+        <div style="display:grid;gap:8px;margin-top:12px;">${cat.topics.map((topic,i)=>`<details style="border:1px solid #e5eaf1;border-radius:9px;padding:10px 12px;"><summary style="cursor:pointer;font-weight:600;">${i+1+(categories.slice(0,categories.indexOf(cat)).reduce((n,c)=>n+c.topics.length,0))}. ${safe(topic)}</summary><div style="padding:12px 4px 4px;color:#64748b;min-height:28px;">Bayanin wannan topic zai kasance a nan.</div></details>`).join("")}</div>
+      </article>`).join("");
+    categoryRoot.querySelectorAll(".ik-copy-category").forEach(btn => btn.addEventListener("click",()=>copyLink("islamic-knowledge-"+btn.dataset.category)));
+  }
+  function toast(message){
+    const box = document.createElement("div");
+    box.textContent = message;
+    Object.assign(box.style,{position:"fixed",bottom:"22px",left:"50%",transform:"translateX(-50%)",zIndex:"99999",background:"#172554",color:"#fff",padding:"11px 18px",borderRadius:"9px",boxShadow:"0 4px 18px #0003"});
+    document.body.appendChild(box); setTimeout(()=>box.remove(),2600);
+  }
+  async function copyLink(hash){
+    const url = location.origin + location.pathname + "#" + hash;
+    try { if(navigator.clipboard && window.isSecureContext) await navigator.clipboard.writeText(url);
+      else { const input=document.createElement("textarea");input.value=url;input.style.position="fixed";input.style.opacity="0";document.body.appendChild(input);input.select();document.execCommand("copy");input.remove(); }
+      toast("Link copied");
+    } catch(e){ toast("Unable to copy link. Please copy the address from your browser."); }
+  }
+  async function loadAdminStats(){
+    const panel=$("ikAdminPanel"); if(!panel) return;
+    const profileRole=String(window.__ikRole||"").toLowerCase().replace(/[ -]+/g,"_");
+    if(!["admin","super_admin","superadmin"].includes(profileRole)){panel.hidden=true;return;}
+    panel.hidden=false;
+    try{
+      const snap=await getDocs(collection(db,"islamicKnowledgeVisits"));
+      const unique=new Set(); const records=[];
+      snap.forEach(d=>{const v=d.data();if(v.uid) unique.add(v.uid);records.push(v);});
+      $("ikTotalVisits").textContent=String(snap.size);
+      $("ikUniqueUsers").textContent=String(unique.size);
+      records.sort((a,b)=>((b.visitedAt?.toMillis?.()||0)-(a.visitedAt?.toMillis?.()||0)));
+      $("ikVisitRows").innerHTML=records.slice(0,50).map(v=>`<tr><td style="padding:9px;border-bottom:1px solid #eee;">${safe(v.email||"—")}</td><td style="padding:9px;border-bottom:1px solid #eee;">${v.visitedAt?.toDate ? safe(v.visitedAt.toDate().toLocaleString()) : "Pending"}</td></tr>`).join("") || '<tr><td colspan="2" style="padding:12px;">No visits recorded yet.</td></tr>';
+      $("ikAdminStatsMessage").textContent="Showing the latest 50 visits. Total and unique-user counts include all readable records.";
+    }catch(e){
+      $("ikAdminStatsMessage").textContent="Could not load statistics. Check the new Firestore rule is published and your Admin profile is active.";
+      $("ikVisitRows").innerHTML='<tr><td colspan="2" style="padding:12px;">Statistics unavailable.</td></tr>';
+      console.error("Islamic Knowledge admin statistics:",e);
+    }
+  }
+  let lastVisitKey="";
+  let lastVisitAt=0;
+  async function logVisit(user,hash){
+    if(!user) return;
+    const key=user.uid+":"+hash;
+    const now=Date.now();
+    // Avoid duplicate writes when Auth, hashchange and page-entry handlers fire together.
+    if(lastVisitKey===key && now-lastVisitAt<1500) return;
+    lastVisitKey=key; lastVisitAt=now;
+    try{await addDoc(collection(db,"islamicKnowledgeVisits"),{uid:user.uid,email:user.email||"",visitedAt:serverTimestamp()});}
+    catch(e){console.warn("Islamic Knowledge visit logging failed:",e);}
+  }
+  function showSection(hash, push=true){
+    const target=categoryTarget(hash);
+    if(!auth.currentUser){sessionStorage.setItem("mmsayaya_pending_islamic",hash);location.hash="login";toast("Please sign in to access Islamic Knowledge.");return false;}
+    if(typeof window.__mmsNavigateSection==="function") window.__mmsNavigateSection("islamic-knowledge",false);
+    document.querySelectorAll("body > section").forEach(el=>{if(el!==section)el.hidden=true;});
+    if(section)section.hidden=false;
+    if(push){history.pushState({section:hash},"",location.pathname+"#"+hash);}
+    const go=target?$("ik-category-"+target):section;
+    if(go)go.scrollIntoView({behavior:"smooth",block:"start"});
+    logVisit(auth.currentUser,hash).then(loadAdminStats);
+    return true;
+  }
+  window.openIslamicKnowledge=(hash="islamic-knowledge",push=true)=>showSection(hash,push);
+  renderTopics();
+  $("ikCopyAll")?.addEventListener("click",()=>copyLink("islamic-knowledge"));
+  document.querySelectorAll('#publicDrawer a[href="#islamic-knowledge"]').forEach(a=>a.addEventListener("click",e=>{e.preventDefault();e.stopPropagation();document.getElementById("publicDrawer")?.classList.remove("open");document.getElementById("publicDrawerOverlay")?.classList.remove("show");showSection("islamic-knowledge");}));
+  window.addEventListener("popstate",()=>{const h=(location.hash||"").slice(1);if(h==="islamic-knowledge"||h.startsWith("islamic-knowledge-"))showSection(h,false);});
+  window.addEventListener("hashchange",()=>{const h=(location.hash||"").slice(1);if(h==="islamic-knowledge"||h.startsWith("islamic-knowledge-"))showSection(h,false);});
+  onAuthStateChanged(auth,async user=>{
+    window.__ikRole="";
+    if(!user){if($("ikAdminPanel"))$("ikAdminPanel").hidden=true;return;}
+    try{const {getFirestore,doc,getDoc}=await import("https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js");const profile=await getDoc(doc(db,"users",user.uid));if(profile.exists())window.__ikRole=profile.data().role||"";}catch(e){}
+    const h=(location.hash||"").slice(1);
+    if(h==="islamic-knowledge"||h.startsWith("islamic-knowledge-"))showSection(h,false);
+  });
+  // Support direct shared links, including links to an individual category.
+  const initialHash=(location.hash||"").slice(1);
+  if(initialHash==="islamic-knowledge"||initialHash.startsWith("islamic-knowledge-")){
+    if(auth.currentUser) showSection(initialHash,false);
+    else sessionStorage.setItem("mmsayaya_pending_islamic",initialHash);
+  }
 </script>
 
 </body>
