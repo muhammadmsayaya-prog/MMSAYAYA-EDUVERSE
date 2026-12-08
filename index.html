@@ -13225,9 +13225,9 @@ window.ME_schoolOptionLabel = function(s) {
   let lastVisitKey = "", lastVisitAt = 0;
   const section = $("islamic-knowledge");
   const categoryRoot = $("ikCategories");
-  function roleName(p){return String(p?.role||"").toLowerCase().replace(/[ -]+/g,"_");}
+  function roleName(p){return String(p?.role||"").replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase().replace(/[ -]+/g,"_");}
   function hasPermission(p,key){
-    const r=roleName(p); if(r==="super_admin"||r==="superadmin")return true;
+    const r=roleName(p); if(r==="super_admin"||r==="superadmin"||p?.isSuperAdmin===true||p?.superAdmin===true)return true;
     // A school-bound Admin may manage this platform module only when Super Admin explicitly assigns the permission.
     if(r!=="admin") return false;
     const perms=Array.isArray(p?.permissions)?p.permissions:[];
@@ -13245,7 +13245,12 @@ window.ME_schoolOptionLabel = function(s) {
     catch(e){notify("Unable to copy. Copy the browser address manually.");}
   }
   function defaultLibrary(){
-    return categories.map((c,ci)=>({id:c.id,name:c.name,order:ci,topics:c.topics.map((title,i)=>({id:c.id+"-"+(i+1),categoryId:c.id,title,explanation:suppliedExplanations[c.id+"-"+(i+1)]||"",published:true,order:i}))}));
+    let globalTopicNumber=0;
+    return categories.map((c,ci)=>({id:c.id,name:c.name,order:ci,topics:c.topics.map((title,i)=>{
+      globalTopicNumber++;
+      const id=c.id+"-"+globalTopicNumber;
+      return {id,categoryId:c.id,title,explanation:suppliedExplanations[id]||"",published:true,order:i};
+    })}));
   }
   async function readContent(){
     // Always keep the complete built-in library available as a safe fallback.
@@ -13264,12 +13269,14 @@ window.ME_schoolOptionLabel = function(s) {
       const savedTopics=storedTopics.filter(t=>t.categoryId===base.id);
       const byTitle=new Map(savedTopics.map(t=>[String(t.title||"").trim().toLowerCase(),t]));
       const completeTopics=base.topics.map(t=>{
-        const savedTopic=byTitle.get(t.title.trim().toLowerCase());
+        // Prefer the canonical globally numbered document; fall back to a legacy
+        // locally numbered document so earlier Admin edits are not lost.
+        const savedTopic=savedTopics.find(x=>x.id===t.id)||byTitle.get(t.title.trim().toLowerCase());
         if(!savedTopic)return t;
         return {...t,...savedTopic,explanation:String(savedTopic.explanation||"").trim()?savedTopic.explanation:(t.explanation||""),
           published:savedTopic.published===false?false:true};
       });
-      const extras=savedTopics.filter(t=>!completeTopics.some(x=>x.id===t.id));
+      const extras=savedTopics.filter(t=>!completeTopics.some(x=>x.id===t.id||String(x.title||"").trim().toLowerCase()===String(t.title||"").trim().toLowerCase()));
       return { ...base, ...(saved||{}), published:saved?.published===false?false:true, topics:[...completeTopics,...extras].sort((a,b)=>(a.order??0)-(b.order??0)) };
     });
     const custom=storedCategories.filter(c=>!defaults.some(d=>d.id===c.id)).map(c=>({...c,topics:storedTopics.filter(t=>t.categoryId===c.id).sort((a,b)=>(a.order??0)-(b.order??0))}));
@@ -13335,11 +13342,13 @@ window.ME_schoolOptionLabel = function(s) {
     const [catSnap,topicSnap]=await Promise.all([getDocs(collection(db,"islamicKnowledgeCategories")),getDocs(collection(db,"islamicKnowledgeTopics"))]);
     const existingCats=new Map(catSnap.docs.map(d=>[d.id,d.data()]));
     const existingTopics=new Map(topicSnap.docs.map(d=>[d.id,d.data()]));
+    let globalTopicNumber=0;
     for(let ci=0;ci<categories.length;ci++){
       const cat=categories[ci];
       if(!existingCats.has(cat.id))await setDoc(doc(db,"islamicKnowledgeCategories",cat.id),{name:cat.name,order:ci,published:true,createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
       for(let i=0;i<cat.topics.length;i++){
-        const id=cat.id+"-"+(i+1),saved=existingTopics.get(id),fallback=suppliedExplanations[id]||"";
+        globalTopicNumber++;
+        const id=cat.id+"-"+globalTopicNumber,saved=existingTopics.get(id),fallback=suppliedExplanations[id]||"";
         if(!saved)await setDoc(doc(db,"islamicKnowledgeTopics",id),{categoryId:cat.id,title:cat.topics[i],explanation:fallback,published:true,order:i,createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
         else if(fallback&&!String(saved.explanation||"").trim())await updateDoc(doc(db,"islamicKnowledgeTopics",id),{explanation:fallback,updatedAt:serverTimestamp()});
       }
