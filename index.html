@@ -13243,17 +13243,31 @@ window.ME_schoolOptionLabel = function(s) {
     try{if(navigator.clipboard&&window.isSecureContext)await navigator.clipboard.writeText(url);else{const input=document.createElement("textarea");input.value=url;input.style.position="fixed";input.style.opacity="0";document.body.appendChild(input);input.select();document.execCommand("copy");input.remove();}notify("Link copied");}
     catch(e){notify("Unable to copy. Copy the browser address manually.");}
   }
+  function defaultLibrary(){
+    return categories.map((c,ci)=>({id:c.id,name:c.name,order:ci,topics:c.topics.map((title,i)=>({id:c.id+"-"+(i+1),categoryId:c.id,title,explanation:"",order:i}))}));
+  }
   async function readContent(){
+    // Always keep the complete built-in library available as a safe fallback.
+    // Firestore content overlays it when readable, without dropping any of the original 72 topics.
+    liveCategories=defaultLibrary();
     const [catSnap,topicSnap,settingsSnap]=await Promise.all([
       getDocs(collection(db,"islamicKnowledgeCategories")),getDocs(collection(db,"islamicKnowledgeTopics")),getDoc(doc(db,"islamicKnowledgeSettings","main"))
     ]);
     if(settingsSnap.exists()){const d=settingsSnap.data();liveSettings={headline:d.headline||liveSettings.headline,subtitle:d.subtitle||liveSettings.subtitle};}
-    if(catSnap.empty){
-      liveCategories=categories.map(c=>({id:c.id,name:c.name,order:categories.indexOf(c),topics:c.topics.map((title,i)=>({id:c.id+"-"+(i+1),title,explanation:""}))}));
-    }else{
-      const topics=topicSnap.docs.map(d=>({id:d.id,...d.data()}));
-      liveCategories=catSnap.docs.map(d=>({id:d.id,...d.data(),topics:topics.filter(t=>t.categoryId===d.id).sort((a,b)=>(a.order||0)-(b.order||0))})).sort((a,b)=>(a.order||0)-(b.order||0));
-    }
+    const storedTopics=topicSnap.docs.map(d=>({id:d.id,...d.data()}));
+    if(catSnap.empty)return;
+    const storedCategories=catSnap.docs.map(d=>({id:d.id,...d.data()}));
+    const defaults=defaultLibrary();
+    const merged=defaults.map((base)=>{
+      const saved=storedCategories.find(c=>c.id===base.id);
+      const savedTopics=storedTopics.filter(t=>t.categoryId===base.id);
+      const byTitle=new Map(savedTopics.map(t=>[String(t.title||"").trim().toLowerCase(),t]));
+      const completeTopics=base.topics.map(t=>byTitle.get(t.title.trim().toLowerCase())||t);
+      const extras=savedTopics.filter(t=>!completeTopics.some(x=>x.id===t.id));
+      return { ...base, ...(saved||{}), topics:[...completeTopics,...extras].sort((a,b)=>(a.order??0)-(b.order??0)) };
+    });
+    const custom=storedCategories.filter(c=>!defaults.some(d=>d.id===c.id)).map(c=>({...c,topics:storedTopics.filter(t=>t.categoryId===c.id).sort((a,b)=>(a.order??0)-(b.order??0))}));
+    liveCategories=[...merged,...custom].sort((a,b)=>(a.order??0)-(b.order??0));
   }
   function renderPublic(){
     if(!categoryRoot)return;
@@ -13330,9 +13344,9 @@ window.ME_schoolOptionLabel = function(s) {
   }
   function renderAdminReader(){
     const root=$("ikAdminReadCategories");if(!root)return;
-    if(!liveCategories.length){root.innerHTML='<p style="color:#64748b;">No Islamic Knowledge categories are available yet.</p>';return;}
+    const readerCategories=liveCategories.length?liveCategories:defaultLibrary();
     let number=0;
-    root.innerHTML=liveCategories.map(cat=>{
+    root.innerHTML=readerCategories.map(cat=>{
       const topics=(cat.topics||[]).map(topic=>{
         number++;
         return `<details style="background:#fff;border:1px solid #e5eaf1;border-radius:9px;padding:10px 12px;margin:7px 0;"><summary style="cursor:pointer;font-weight:600;">${number}. ${safe(topic.title)}</summary><div style="padding:12px 4px 4px;color:#475569;white-space:pre-wrap;line-height:1.65;">${topic.explanation?safe(topic.explanation):'<span style="color:#94a3b8;">Bayanin wannan topic zai kasance a nan.</span>'}</div></details>`;
@@ -13373,16 +13387,19 @@ window.ME_schoolOptionLabel = function(s) {
     if(!user){if($("ikAdminPanel"))$("ikAdminPanel").hidden=true;liveCategories=[];renderPublic();return;}
     try{const snap=await getDoc(doc(db,"users",user.uid));if(snap.exists()){profile=snap.data();window.__ikRole=profile.role||"";canManage=hasPermission(profile,"manage_content");canStats=hasPermission(profile,"view_reports");}}
     catch(e){console.warn("Could not load Islamic Knowledge profile:",e);}
-    try{await readContent();renderPublic();renderAdminReader();}catch(e){console.error("Could not load Islamic Knowledge content:",e);}
+    try{await readContent();}catch(e){console.error("Could not load Islamic Knowledge content; showing built-in catalogue:",e);if(!liveCategories.length)liveCategories=defaultLibrary();}
+    renderPublic();renderAdminReader();
     const h=(location.hash||"").slice(1);if(h==="islamic-knowledge"||h.startsWith("islamic-knowledge-"))showSection(h,false);
     if($("view-islamic-knowledge-admin")?.classList.contains("active"))loadAdminView();
   });
+  // Render the complete six-category / 72-topic catalogue immediately for every role.
+  // Firestore then overlays saved explanations and Admin edits when access is available.
+  liveCategories=defaultLibrary();
+  renderPublic();
+  renderAdminReader();
   const initialHash=(location.hash||"").slice(1);
   if(initialHash==="islamic-knowledge"||initialHash.startsWith("islamic-knowledge-")){
     showSection(initialHash,false);
-    if(!auth.currentUser)renderPublic();
-  } else if(!auth.currentUser) {
-    renderPublic();
   }
 </script>
 
